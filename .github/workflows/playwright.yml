@@ -22,8 +22,14 @@ jobs:
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "SLACK_WEBHOOK_URL is not set"
+            exit 1
+          fi
           STATUS="PASSED"
           if [ "${{ job.status }}" != "success" ]; then STATUS="FAILED"; fi
-          curl -s -X POST -H 'Content-type: application/json' \
-            --data "{\"text\":\"Playwright run *${STATUS}* on \`${GITHUB_REPOSITORY}\` (\`${GITHUB_REF_NAME}\`)\"}" \
+          curl --connect-timeout 10 --max-time 15 -sS -o /tmp/slack_resp.txt -w "\nHTTP_CODE:%{http_code}\n" \
+            -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"Playwright run *${STATUS}* on ${GITHUB_REPOSITORY} (${GITHUB_REF_NAME})\"}" \
             "$SLACK_WEBHOOK_URL"
+          cat /tmp/slack_resp.txt
