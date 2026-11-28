@@ -1,0 +1,29 @@
+name: Playwright Smoke Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - name: Notify Slack (#claims-fms-wfs-qa)
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          STATUS="PASSED"
+          if [ "${{ job.status }}" != "success" ]; then STATUS="FAILED"; fi
+          curl -s -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"Playwright run *${STATUS}* on \`${GITHUB_REPOSITORY}\` (\`${GITHUB_REF_NAME}\`)\"}" \
+            "$SLACK_WEBHOOK_URL"
