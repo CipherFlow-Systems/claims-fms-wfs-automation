@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const baseURL = process.env.BASE_URL || 'http://localhost:3000';
+const baseURL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
 export default defineConfig({
   testDir: './tests',
@@ -13,12 +13,12 @@ export default defineConfig({
     baseURL,
     trace: 'on-first-retry',
   },
-  webServer: process.env.BASE_URL
+  webServer: (process.env.CI || process.env.BASE_URL)
     ? undefined
     : {
-        command: 'npm --prefix ../claims-fms-wfs-platform run build && npm --prefix ../claims-fms-wfs-platform start',
+        command: 'npm --prefix ../claims-fms-wfs-platform run build && node ../claims-fms-wfs-platform/dist/server.js',
         url: 'http://127.0.0.1:3000/health',
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: true,
         timeout: 30000,
       },
 });
