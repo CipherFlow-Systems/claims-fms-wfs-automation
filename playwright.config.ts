@@ -16,7 +16,7 @@ export default defineConfig({
   webServer: (process.env.CI || process.env.BASE_URL)
     ? undefined
     : {
-        command: 'npm --prefix ../claims-fms-wfs-platform run build && node ../claims-fms-wfs-platform/dist/server.js',
+        command: 'node src/server.js',
         url: 'http://127.0.0.1:3000/health',
         reuseExistingServer: true,
         timeout: 30000,
