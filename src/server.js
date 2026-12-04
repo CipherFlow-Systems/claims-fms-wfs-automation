@@ -1,9 +1,10 @@
-const http = require('node:http');
+﻿const http = require('node:http');
 const { URL } = require('node:url');
 
-const port = 3000;
+const port = Number(process.env.PORT) || 3000;
+let nextClaimNumber = 1001;
 const claims = [
-  { id: 'CLM-1000', status: 'FNOL_INTAKE', queue: null, reserve: null },
+  { id: 'CLM-1000', policy: 'POL-UK-0000', claimant: 'Seed Claimant', summary: 'Seed claim', status: 'FNOL_INTAKE', queue: null, reserve: null },
 ];
 
 const html = `<!doctype html>
@@ -25,16 +26,23 @@ const html = `<!doctype html>
       <button data-testid="fms-submit" type="button">Set reserve</button>
 
       <pre data-testid="claims-output"></pre>
+      <pre data-testid="claims-error"></pre>
     </main>
     <script>
       async function post(path, body) {
+        const errorEl = document.querySelector('[data-testid="claims-error"]');
+        errorEl.textContent = '';
         const response = await fetch(path, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body)
         });
-        if (!response.ok) throw new Error(await response.text());
-        return response.json();
+        const data = await response.json();
+        if (!response.ok) {
+          errorEl.textContent = data.error || 'Request failed';
+          throw new Error(data.error || 'Request failed');
+        }
+        return data;
       }
 
       document.querySelector('[data-testid="fnol-submit"]').addEventListener('click', async () => {
@@ -99,10 +107,19 @@ const server = http.createServer(async (request, response) => {
 
   if (request.method === 'POST' && url.pathname === '/api/fnol') {
     try {
-      await readJson(request);
-      const claim = { id: 'CLM-1001', status: 'FNOL_INTAKE', queue: null, reserve: null };
-      const existing = claims.findIndex((item) => item.id === claim.id);
-      if (existing >= 0) claims.splice(existing, 1);
+      const body = await readJson(request);
+      if (!body.policy || !body.claimant) {
+        return sendJson(response, 400, { error: 'Policy and claimant are required' });
+      }
+      const claim = {
+        id: `CLM-${nextClaimNumber++}`,
+        policy: String(body.policy).trim(),
+        claimant: String(body.claimant).trim(),
+        summary: body.summary ? String(body.summary).trim() : '',
+        status: 'FNOL_INTAKE',
+        queue: null,
+        reserve: null,
+      };
       claims.push(claim);
       return sendJson(response, 201, { claim });
     } catch {
@@ -113,9 +130,12 @@ const server = http.createServer(async (request, response) => {
   if (request.method === 'POST' && url.pathname === '/api/wfs') {
     try {
       const body = await readJson(request);
+      if (!body.id || !body.queue) {
+        return sendJson(response, 400, { error: 'Claim ID and queue are required' });
+      }
       const claim = claims.find((item) => item.id === body.id);
       if (!claim) return sendJson(response, 404, { error: 'Claim not found' });
-      claim.queue = body.queue;
+      claim.queue = String(body.queue).trim();
       claim.status = 'WFS_ASSESSMENT';
       return sendJson(response, 200, { claim });
     } catch {
@@ -128,7 +148,14 @@ const server = http.createServer(async (request, response) => {
       const body = await readJson(request);
       const claim = claims.find((item) => item.id === body.id);
       if (!claim) return sendJson(response, 404, { error: 'Claim not found' });
-      claim.reserve = Number(body.amount);
+      if (claim.status === 'FNOL_INTAKE') {
+        return sendJson(response, 422, { error: 'Claim must be routed via WFS before FMS reserve or settlement' });
+      }
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return sendJson(response, 400, { error: 'Reserve amount must be greater than zero' });
+      }
+      claim.reserve = amount;
       claim.status = body.settle ? 'SETTLED' : 'RESERVE_APPROVED';
       return sendJson(response, 200, { claim });
     } catch {
